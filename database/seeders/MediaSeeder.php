@@ -3,10 +3,12 @@
 namespace Database\Seeders;
 
 use App\Models\Media;
+use App\Models\User;
 use Illuminate\Database\Seeder;
 
 /**
  * Katalog awal FlipPlay, sama dengan data awal di demo Modul 3 (index.php).
+ * Modul 5: semua media ini milik creator "FlipPlay Studio" (dibuat di DatabaseSeeder).
  */
 class MediaSeeder extends Seeder
 {
@@ -32,8 +34,11 @@ class MediaSeeder extends Seeder
                 'Thorfinn, pemuda Viking, mengejar balas dendam lalu mencari arti hidup tanpa perang.'],
         ];
 
+        $creator = User::where('email', 'creator@flipplay.test')->firstOrFail();
+
         foreach ($catalog as [$type, $title, $year, $genres, $rating, $units, $detail, $synopsis]) {
-            Media::create([
+            // Dibuat lewat relasi, jadi creator_id otomatis terisi
+            $creator->createdMedia()->create([
                 'type' => $type,
                 'title' => $title,
                 'synopsis' => $synopsis,

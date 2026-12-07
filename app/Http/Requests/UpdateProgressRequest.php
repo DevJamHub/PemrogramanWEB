@@ -17,7 +17,7 @@ class UpdateProgressRequest extends FormRequest
 
     public function rules(): array
     {
-        // Media dari URL (Route Model Binding): /api/users/{user}/collection/{media}
+        // Media dari URL (Route Model Binding): /api/me/collection/{media}
         $max = $this->route('media')?->total_units ?? 0;
 
         return [
