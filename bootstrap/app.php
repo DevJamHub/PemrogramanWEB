@@ -5,6 +5,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -35,5 +36,20 @@ return Application::configure(basePath: dirname(__DIR__))
                 : 'Endpoint tidak ditemukan';
 
             return response()->json(['message' => $message], 404);
+        });
+
+        // Method salah, misalnya POST /api/users (pengguna hanya bisa dibaca) -> 405.
+        // Tanpa ini, APP_DEBUG=true menampilkan pesan bahasa Inggris + stack trace panjang.
+        $exceptions->render(function (MethodNotAllowedHttpException $e, Request $request) {
+            if (! $request->is('api/*')) {
+                return null;
+            }
+
+            // Header "Allow" berisi method yang tersedia, contoh: "GET, HEAD"
+            $allowed = $e->getHeaders()['Allow'] ?? '-';
+
+            return response()->json([
+                'message' => "Method {$request->method()} tidak didukung untuk endpoint ini. Method yang tersedia: {$allowed}",
+            ], 405, $e->getHeaders());
         });
     })->create();

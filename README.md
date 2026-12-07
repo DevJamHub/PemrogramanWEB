@@ -69,9 +69,11 @@ Cek dengan `php artisan route:list --path=api`.
 | GET | `/api/users` | Daftar pengguna + jumlah koleksi | 200 | |
 | GET | `/api/users/{user}` | Detail pengguna + koleksinya | 200 | 404 |
 | GET | `/api/users/{user}/collection` | Koleksi pengguna + progres | 200 | 404 |
-| POST | `/api/users/{user}/collection` | **Custom action:** tambah media ke koleksi (`attach`) | 201 | 409, 422 |
+| POST | `/api/users/{user}/collection` | **Custom action:** tambah media ke koleksi (`attach`) | 201 | 404, 409, 422 |
 | PATCH | `/api/users/{user}/collection/{media}` | **Custom action:** ubah progres (`updateExistingPivot`) | 200 | 404, 422 |
 | DELETE | `/api/users/{user}/collection/{media}` | **Custom action:** hapus dari koleksi (`detach`) | 200 | 404 |
+
+Method yang tidak terdaftar, misalnya `POST /api/users`, dibalas **405** beserta daftar method yang tersedia.
 
 Contoh body `POST /api/media`:
 
@@ -114,7 +116,7 @@ database/
 ├── migrations/…create_media_user_table.php
 └── seeders/ (DatabaseSeeder, MediaSeeder)
 routes/api.php                      # semua endpoint
-bootstrap/app.php                   # error /api/* selalu JSON + pesan 404
+bootstrap/app.php                   # error /api/* selalu JSON + pesan 404 & 405
 postman/FlipPlay-Demo-Modul4.postman_collection.json
 ```
 
@@ -122,7 +124,7 @@ postman/FlipPlay-Demo-Modul4.postman_collection.json
 
 | Ketentuan | Bukti |
 | --- | --- |
-| Satu repositori GitHub berisi project Laravel | [DevJamHub/PemrogramanWEB](https://github.com/DevJamHub/PemrogramanWEB), branch `modul4` |
+| Satu repositori GitHub berisi project Laravel | [DevJamHub/PemrogramanWEB](https://github.com/DevJamHub/PemrogramanWEB), branch `main` dan `modul4` |
 | Minimal 2 entitas dengan relasi Eloquent | `Media` dan `User`, relasi `belongsToMany` di kedua model |
 | Migration benar, termasuk foreign key/pivot | `create_media_table`, `create_media_user_table` (`foreignId()->constrained()->cascadeOnDelete()`, unique) |
 | Controller CRUD standar untuk Media | `MediaController`: index, show, store, update, destroy |
@@ -130,7 +132,7 @@ postman/FlipPlay-Demo-Modul4.postman_collection.json
 | API Resource, termasuk relasi dengan `whenLoaded` | `MediaResource` (`collected_by`), `UserResource` (`collection`) |
 | Semua endpoint di `routes/api.php`, cek dengan `route:list` | 11 route |
 | Minimal satu custom action yang mengubah relasi | `CollectionController@store` (attach), `@destroy` (detach), `@update` (updateExistingPivot) |
-| Pengujian happy path & failure path | Postman collection: 22 request, semua berisi test status code |
+| Pengujian happy path & failure path | Postman collection: 30 request, setiap endpoint punya skenario berhasil dan gagal, semua berisi test status code |
 
 ## Skenario Demo (urut, sekitar 5 menit)
 
@@ -141,8 +143,9 @@ postman/FlipPlay-Demo-Modul4.postman_collection.json
 5. `POST /api/users/1/collection` `{ "media_id": 9 }` → **201**. Kirim lagi → **409**.
 6. `PATCH /api/users/1/collection/9` `{ "progress": 12 }` → status "Sedang berjalan". Coba `999` → **422**.
 7. `GET /api/users/1` → koleksi Rina lengkap dengan `progress_label`.
-8. `DELETE /api/users/1/collection/9` → **200**, ulangi → **404**.
-9. `GET /api/media/999` → **404** "Data tidak ditemukan".
+8. `GET /api/media/9` → `collected_by` berisi Rina beserta progresnya (detail media + pengguna yang mengoleksi).
+9. `DELETE /api/users/1/collection/9` → **200**, ulangi → **404**.
+10. `GET /api/media/999` → **404** "Data tidak ditemukan". `POST /api/users` → **405**.
 
 Postman Collection Runner bisa menjalankan semua request sekaligus (jalankan `migrate:fresh --seed` dulu).
 
@@ -161,7 +164,7 @@ Postman Collection Runner bisa menjalankan semua request sekaligus (jalankan `mi
 - **Kenapa ada `->parameters(['media' => 'media'])`?** Laravel menganggap "media" itu jamak dari "medium", jadi parameter default-nya `{medium}`. Dipaksa jadi `{media}` agar cocok dengan `$media` di controller.
 - **`required` vs `sometimes`?** POST memakai `required` (wajib ada). PATCH memakai `sometimes` (divalidasi hanya kalau dikirim), jadi bisa ubah satu field saja.
 - **`whenLoaded`, `whenCounted`, `whenPivotLoaded`?** Field hanya muncul di JSON kalau datanya memang diambil (`load('users')`, `withCount('users')`, atau lewat relasi koleksi). Ini mencegah query tambahan yang tidak perlu (N+1).
-- **Eager loading?** `load('users')` / `with('media')` mengambil relasi sekaligus dalam 1 query tambahan, bukan 1 query per baris.
+- **Eager loading?** Relasi diambil sekaligus dalam 1 query tambahan, bukan 1 query per baris (N+1). Dipakai di `MediaController@show` (`load('users')`), `UserController@show` (`load('media')`), dan `withCount()` di kedua `index`. `load()` dipakai karena modelnya sudah diambil oleh Route Model Binding. Kalau query dibuat sendiri, bentuknya `Media::with('users')->get()`.
 - **Accessor & query scope?** `unit_label` dihitung otomatis dari `type`. `scopeSearch` dan `scopeOfType` membuat filter bisa dipakai ulang: `Media::search('attack')->ofType('manga')`.
-- **Kenapa error selalu JSON?** Di `bootstrap/app.php`, `shouldRenderJsonWhen` memaksa error di `/api/*` dibalas JSON walaupun Postman tidak mengirim `Accept: application/json`. Tanpa ini, validasi gagal akan me-redirect (302).
+- **Kenapa error selalu JSON?** Di `bootstrap/app.php`, `shouldRenderJsonWhen` memaksa error di `/api/*` dibalas JSON walaupun Postman tidak mengirim `Accept: application/json`. Tanpa ini, validasi gagal akan me-redirect (302). Handler 404 dan 405 di file yang sama mengganti pesan bawaan (bahasa Inggris + stack trace saat `APP_DEBUG=true`) dengan pesan singkat berbahasa Indonesia.
 - **`serialize_precision` di AppServiceProvider?** php.ini XAMPP membuat rating `8.8` tampil `8.8000000000000007…` di JSON. Baris itu membuatnya tampil normal.
