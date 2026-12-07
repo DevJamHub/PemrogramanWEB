@@ -33,7 +33,9 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // false: disk privat tidak dibuka lewat URL /storage/... (route signed URL bawaan Laravel 12).
+            // URL /storage/... hanya untuk disk "public" (poster), jadi poster yang sudah dihapus -> 404, bukan 403.
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],

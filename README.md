@@ -1,170 +1,248 @@
-# FlipPlay API: Demo Modul 4 (Laravel REST API)
+# FlipPlay API: Demo Modul 5 (JWT, Role, Upload File, CORS)
 
-Lanjutan demo Modul 3. Di Modul 3, FlipPlay adalah simulasi PHP OOP yang jalan di terminal dan datanya hilang begitu program ditutup. Di Modul 4, entitas yang sama (Media, Pengguna, Koleksi) dipindah ke **database MySQL** dan dibuka sebagai **REST API** dengan Laravel 12, sehingga bisa diakses dari Postman atau frontend.
+Lanjutan demo Modul 4. Di Modul 4, API FlipPlay sudah punya CRUD media dan koleksi, tapi **siapa pun bisa melakukan apa pun**: tambah/hapus media tanpa login, bahkan mengubah koleksi orang lain cukup dengan mengganti id di URL. Modul 5 menambahkan 4 fitur utama:
+
+1. **Autentikasi JWT**: register, login, logout, `/api/me`. API tahu *siapa* yang memanggil dari token.
+2. **Otorisasi role**: role `user` dan `creator`. Fitur Creator Studio hanya untuk creator.
+3. **Upload file**: creator mengunggah poster media (validasi tipe & ukuran).
+4. **Penyimpanan aset**: poster disimpan di server dan bisa dibuka lewat URL publik.
+
+Ditambah konfigurasi **CORS** supaya frontend di origin lain bisa memanggil API dari browser.
 
 ## Cara Menjalankan
 
-1. Nyalakan MySQL di XAMPP, lalu buat database `flipplay_demo4` (lewat phpMyAdmin).
+1. Nyalakan MySQL di XAMPP, lalu buat database `flipplay_demo5` (lewat phpMyAdmin).
 2. Di folder project:
 
 ```bash
 cp .env.example .env          # sekali saja, kalau .env belum ada
 composer install              # sekali saja, kalau folder vendor belum ada
 php artisan key:generate      # sekali saja
+php artisan jwt:secret        # sekali saja: mengisi JWT_SECRET di .env
+php artisan storage:link      # sekali saja: public/storage -> storage/app/public (URL poster)
 php artisan migrate:fresh --seed
 php artisan serve
 ```
 
-3. Import `postman/FlipPlay-Demo-Modul4.postman_collection.json` ke Postman. Base URL: `http://127.0.0.1:8000/api`.
+3. Import `postman/FlipPlay-Demo-Modul5.postman_collection.json` ke Postman. Base URL: `http://127.0.0.1:8000/api`.
+4. Untuk request upload poster: buka **Postman Settings > General > Working directory**, arahkan ke folder `postman/` di project ini (file uji ada di `postman/files/`). Kalau tidak diatur, pilih ulang file-nya manual di tab Body > form-data.
 
-`migrate:fresh --seed` menghapus semua tabel, membuat ulang, lalu mengisi data contoh: 8 media (sama dengan katalog awal di Modul 3), 3 pengguna (Rina, Budi, Dewi), dan beberapa koleksi.
+Token otomatis tersimpan ke collection variable (`token_user`, `token_creator`, `token_creator2`) saat request Login dijalankan, jadi request lain tinggal dipakai.
 
-## Dari Modul 3 ke Modul 4
+### Akun Contoh (password semua: `password123`)
 
-| Modul 3 (PHP OOP, terminal) | Modul 4 (Laravel, database) |
-| --- | --- |
-| `abstract class Media` + `Anime`, `Drama`, `Manga` | 1 tabel `media`, dibedakan kolom `type` (anime/drama/manga) |
-| Property khusus `Anime::$studio`, `Drama::$country`, `Manga::$author` | kolom nullable `studio`, `country`, `author`. Hanya yang sesuai `type` yang boleh diisi |
-| Override `getDetail()` di tiap turunan | `MediaResource` menampilkan `studio`/`country`/`author` hanya untuk tipe pemiliknya (`when()`) |
-| `getTotalUnits()`, `getUnitLabel()` | kolom `total_units` + accessor `unit_label` (episode/chapter) |
-| `class User` dengan array `$collection` | tabel `users` + relasi `belongsToMany` |
-| `class CollectionItem` (media + progress) | tabel pivot `media_user` dengan kolom `progress` |
-| `MediaLibrary::searchByTitle()` | query scope `Media::search()` → `GET /api/media?search=` |
-| `User::addToCollection()` menolak duplikat | custom action `attach()` + respons **409 Conflict** |
-| `CollectionItem::getStatus()` | `Media::statusFor()` (Belum mulai / Sedang berjalan / Selesai) |
-| Data hilang saat program ditutup | Data tersimpan permanen di MySQL |
+| Nama | Email | Role | Keterangan |
+| --- | --- | --- | --- |
+| Rina | `rina@flipplay.test` | user | Punya 2 media di koleksi |
+| Budi | `budi@flipplay.test` | user | Punya 2 media di koleksi |
+| Dewi | `dewi@flipplay.test` | user | Koleksi kosong |
+| FlipPlay Studio | `creator@flipplay.test` | creator | Pemilik 8 media katalog awal |
+| Nusantara Animation | `creator2@flipplay.test` | creator | Belum punya media (dipakai untuk demo tambah media + upload poster) |
 
-## Struktur Database
+## Modul 4 vs Modul 5 (Singkatnya)
 
-```text
-users                 media                          media_user (pivot)
------                 -----                          ------------------
-id                    id                             id
-name                  type  (anime|drama|manga)      media_id  -> media.id  (cascade)
-email (unique)        title                          user_id   -> users.id  (cascade)
-password              synopsis (nullable)            progress  (default 0)
-...                   release_year                   timestamps
-                      genres (JSON)                  UNIQUE (media_id, user_id)
-                      rating (nullable)
-                      total_units
-                      studio  (nullable, anime)
-                      country (nullable, drama)
-                      author  (nullable, manga)
-                      UNIQUE (title, type)
-```
+| Aspek | Modul 4 | Modul 5 |
+| --- | --- | --- |
+| Identitas pemanggil | Tidak ada. API tidak tahu siapa yang memanggil | Login → dapat **token JWT** → dikirim di header `Authorization: Bearer <token>` |
+| Akun | Hanya dari seeder | `POST /api/register`, `POST /api/login`, `POST /api/logout`, `GET /api/me` |
+| Tambah/ubah/hapus media | `POST/PATCH/DELETE /api/media`, siapa saja bisa | Hanya **creator**, lewat **Creator Studio** `/api/studio/media`, dan hanya media miliknya sendiri |
+| Katalog `GET /api/media` | Publik | Tetap publik (**public route**), sekarang hanya baca |
+| Koleksi | `/api/users/{user}/collection`, bisa mengubah koleksi orang lain | `/api/me/collection`, pemilik koleksi diambil dari token (**protected route**) |
+| Daftar pengguna | `GET /api/users` (publik, email terlihat) | Dihapus, diganti `GET /api/me` (data diri sendiri) |
+| Role | Tidak ada | `user` dan `creator` (kolom `role` di tabel users) |
+| Middleware | Bawaan saja | `auth:api` (autentikasi), `role:creator` (otorisasi role), `can:manage,media` (otorisasi kepemilikan) |
+| Media | Tanpa pemilik, tanpa gambar | Punya `creator_id` (pemilik) dan `poster_path` (file poster) |
+| File | Tidak ada | Upload poster `multipart/form-data`, validasi tipe & ukuran, URL publik `/storage/posters/...` |
+| CORS | Belum diatur | `config/cors.php`, origin frontend diatur di `.env` |
+| Kode error baru | 404, 405, 409, 422 | + **401** (belum login/token salah) dan **403** (tidak berhak) |
+| Postman | 30 request, tanpa token | 51 request dengan Bearer Token, upload file, dan uji CORS |
 
-Relasinya **many-to-many**: satu pengguna bisa mengoleksi banyak media, dan satu media bisa dikoleksi banyak pengguna. Nama pivot `media_user` mengikuti konvensi Laravel: nama kedua model dalam bentuk singular, diurutkan alfabet.
+## Pemetaan ke Ketentuan Demo Modul 5
+
+| No | Ketentuan | Bukti di project |
+| --- | --- | --- |
+| 1 | Melanjutkan API FlipPlay dari demo Modul 4 | Branch `modul5` dibuat dari `main` (Modul 4). Model, validasi, resource, dan koleksi Modul 4 tetap dipakai |
+| 2 | Menggunakan JWT untuk autentikasi | `app/Services/JwtService.php` (library `firebase/php-jwt`, HS256), guard `api` driver `jwt` di `config/auth.php` + `AppServiceProvider` |
+| 3 | Endpoint register, login, logout, dan `/api/me` | `AuthController`: `POST /api/register`, `POST /api/login`, `POST /api/logout`, `GET /api/me` |
+| 4 | Middleware authentication dan authorization | Authentication: `auth:api`. Authorization: `role:creator` (`EnsureUserHasRole`) dan `can:manage,media` (`MediaPolicy`) |
+| 5 | Public route dan protected route | Public: register, login, `GET /api/media`, `GET /api/media/{media}`. Protected: semua route di grup `auth:api` (lihat `routes/api.php`) |
+| 6 | Minimal dua role dengan pembatasan akses | Kolom `role` (`user`/`creator`). User ke Creator Studio → **403**. Register selalu jadi `user` |
+| 7 | Creator Studio khusus role tertentu + CRUD konten | `StudioMediaController`: index, store, show, update, destroy di `/api/studio/media` dengan `role:creator` |
+| 8 | Fitur file upload pada salah satu resource | `POST /api/studio/media/{media}/poster` (form-data `poster`) |
+| 9 | Validasi tipe dan ukuran file | `UploadPosterRequest`: `mimes:jpg,jpeg,png,webp` dan `max:2048` (2 MB) |
+| 10 | File bisa diakses lewat URL publik | Disk `public` + `php artisan storage:link`. Response berisi `poster_url`, contoh `http://127.0.0.1:8000/storage/posters/xxx.png` |
+| 11 | Uji di Postman dengan Bearer Token | `postman/FlipPlay-Demo-Modul5.postman_collection.json`: 51 request (auth, protected endpoint, role, Creator Studio, upload), semua berisi test |
+| 12 | Konfigurasi CORS | `config/cors.php` + `CORS_ALLOWED_ORIGINS` di `.env`. Diuji di folder Postman "7. CORS" |
 
 ## Daftar Endpoint
 
-Cek dengan `php artisan route:list --path=api`.
+Cek dengan `php artisan route:list --path=api` (16 route).
+
+**Public route** (tanpa token)
 
 | Method | Endpoint | Fungsi | Sukses | Gagal |
 | --- | --- | --- | --- | --- |
-| GET | `/api/media` | Daftar media (paginate 10). Query: `?search=`, `?type=` | 200 | |
-| GET | `/api/media/{media}` | Detail media + siapa saja yang mengoleksi | 200 | 404 |
-| POST | `/api/media` | Tambah media | 201 | 422 |
-| PATCH | `/api/media/{media}` | Ubah sebagian data media | 200 | 404, 422 |
-| DELETE | `/api/media/{media}` | Hapus media | 200 | 404 |
-| GET | `/api/users` | Daftar pengguna + jumlah koleksi | 200 | |
-| GET | `/api/users/{user}` | Detail pengguna + koleksinya | 200 | 404 |
-| GET | `/api/users/{user}/collection` | Koleksi pengguna + progres | 200 | 404 |
-| POST | `/api/users/{user}/collection` | **Custom action:** tambah media ke koleksi (`attach`) | 201 | 404, 409, 422 |
-| PATCH | `/api/users/{user}/collection/{media}` | **Custom action:** ubah progres (`updateExistingPivot`) | 200 | 404, 422 |
-| DELETE | `/api/users/{user}/collection/{media}` | **Custom action:** hapus dari koleksi (`detach`) | 200 | 404 |
+| POST | `/api/register` | Daftar akun baru (role `user`), langsung dapat token | 201 | 422 |
+| POST | `/api/login` | Login, dapat token JWT | 200 | 401, 422 |
+| GET | `/api/media` | Katalog media. Query: `?search=`, `?type=` | 200 | |
+| GET | `/api/media/{media}` | Detail media + creator + poster | 200 | 404 |
 
-Method yang tidak terdaftar, misalnya `POST /api/users`, dibalas **405** beserta daftar method yang tersedia.
+**Protected route** (`auth:api`, semua role)
 
-Contoh body `POST /api/media`:
+| Method | Endpoint | Fungsi | Sukses | Gagal |
+| --- | --- | --- | --- | --- |
+| GET | `/api/me` | Profil akun yang login | 200 | 401 |
+| POST | `/api/logout` | Logout, token masuk blacklist | 200 | 401 |
+| GET | `/api/me/collection` | Koleksi saya + progres | 200 | 401 |
+| POST | `/api/me/collection` | Tambah media ke koleksi (`attach`) | 201 | 401, 409, 422 |
+| PATCH | `/api/me/collection/{media}` | Ubah progres (`updateExistingPivot`) | 200 | 401, 404, 422 |
+| DELETE | `/api/me/collection/{media}` | Hapus dari koleksi (`detach`) | 200 | 401, 404 |
 
-```json
-{
-  "type": "anime",
-  "title": "Jujutsu Kaisen",
-  "synopsis": "Yuji Itadori menelan jari Sukuna.",
-  "release_year": 2020,
-  "genres": ["Action", "Supernatural"],
-  "rating": 8.6,
-  "total_units": 24,
-  "studio": "MAPPA"
-}
+**Creator Studio** (`auth:api` + `role:creator`)
+
+| Method | Endpoint | Fungsi | Sukses | Gagal |
+| --- | --- | --- | --- | --- |
+| GET | `/api/studio/media` | Media milik saya | 200 | 401, 403 |
+| POST | `/api/studio/media` | Tambah media (pemilik = saya) | 201 | 401, 403, 422 |
+| GET | `/api/studio/media/{media}` | Detail + siapa yang mengoleksi | 200 | 401, 403, 404 |
+| PATCH | `/api/studio/media/{media}` | Ubah media milik saya | 200 | 401, 403, 404, 422 |
+| DELETE | `/api/studio/media/{media}` | Hapus media milik saya (poster ikut terhapus) | 200 | 401, 403, 404 |
+| POST | `/api/studio/media/{media}/poster` | Upload/ganti poster (form-data `poster`) | 200 | 401, 403, 404, 422 |
+
+Empat route terakhir juga melewati `can:manage,media`: media milik creator lain → **403**.
+
+## Alur Request Protected
+
+```text
+Postman ── Authorization: Bearer eyJhbGciOi... ──▶ /api/studio/media/9/poster
+                                                     │
+  auth:api ─────────── token ada, signature cocok, belum kedaluwarsa, belum logout?
+     │                    tidak → 401
+  role:creator ─────── role pengguna = creator?            tidak → 403
+     │
+  Route Model Binding ─ media 9 ada?                        tidak → 404
+     │
+  can:manage,media ──── media 9 milik pengguna ini?         tidak → 403
+     │
+  UploadPosterRequest ─ file gambar jpg/png/webp, ≤ 2 MB?   tidak → 422
+     │
+  StudioMediaController@uploadPoster → simpan file → 200 + poster_url
 ```
 
-Field khusus tipe: anime wajib `studio`, drama wajib `country` (negara asal), manga wajib `author` (pengarang). Mengirim field milik tipe lain (misalnya `author` untuk anime) ditolak **422**.
+## Struktur Database (perubahan dari Modul 4)
+
+```text
+users                         media
+-----                         -----
+...                           id
+role  (user|creator)  ◀────── creator_id (nullable, FK users.id, null on delete)   ← baru
+      default "user"  ← baru  ...
+                              poster_path (nullable), contoh posters/AbC123.png      ← baru
+```
+
+Relasi baru **one-to-many**: satu creator punya banyak media (`User::createdMedia()` ↔ `Media::creator()`). Relasi koleksi many-to-many (`media_user`) dari Modul 4 tetap sama.
 
 ## Struktur Kode
 
 ```text
 app/
-├── Models/
-│   ├── Media.php                  # fillable, casts, DETAIL_FIELDS, event saving, relasi users(), accessor unit_label, scope search/ofType
-│   └── User.php                   # + relasi media() (koleksi)
+├── Services/JwtService.php              # BARU: buat & cek token JWT, blacklist saat logout
 ├── Http/
 │   ├── Controllers/
-│   │   ├── MediaController.php      # CRUD standar media
-│   │   ├── UserController.php       # index & show pengguna
-│   │   └── CollectionController.php # custom action attach / updateExistingPivot / detach
+│   │   ├── AuthController.php           # BARU: register, login, me, logout
+│   │   ├── StudioMediaController.php    # BARU: Creator Studio (CRUD + upload poster)
+│   │   ├── MediaController.php          # DIUBAH: katalog publik, hanya index & show
+│   │   └── CollectionController.php     # DIUBAH: pemilik koleksi dari token ($request->user())
+│   ├── Middleware/EnsureUserHasRole.php # BARU: middleware role:creator
 │   ├── Requests/
-│   │   ├── StoreMediaRequest.php      # validasi POST (required) & PATCH (sometimes) + studio/country/author per tipe
-│   │   ├── AddToCollectionRequest.php # media_id wajib & harus ada
-│   │   └── UpdateProgressRequest.php  # progres 0 sampai total_units
-│   └── Resources/
-│       ├── MediaResource.php      # format JSON media (+ whenLoaded, whenCounted, whenPivotLoaded)
-│       └── UserResource.php       # format JSON pengguna (password tidak pernah ikut)
-database/
-├── migrations/…create_media_table.php
-├── migrations/…create_media_user_table.php
-└── seeders/ (DatabaseSeeder, MediaSeeder)
-routes/api.php                      # semua endpoint
-bootstrap/app.php                   # error /api/* selalu JSON + pesan 404 & 405
-postman/FlipPlay-Demo-Modul4.postman_collection.json
+│   │   ├── RegisterRequest.php          # BARU
+│   │   ├── LoginRequest.php             # BARU
+│   │   └── UploadPosterRequest.php      # BARU: validasi tipe & ukuran file
+│   └── Resources/                       # DIUBAH: + poster_url, creator, role
+├── Policies/MediaPolicy.php             # BARU: creator hanya kelola media miliknya
+├── Models/User.php                      # DIUBAH: role, hasRole(), createdMedia()
+├── Models/Media.php                     # DIUBAH: creator(), poster_url, hapus file saat media dihapus
+└── Providers/AppServiceProvider.php     # DIUBAH: driver guard "jwt"
+bootstrap/app.php                        # DIUBAH: alias middleware role, respons 401 & 403 JSON
+config/jwt.php, config/cors.php          # BARU
+config/auth.php                          # DIUBAH: guard "api"
+routes/api.php                           # DIUBAH: public route, protected route, Creator Studio
+routes/console.php                       # BARU: command php artisan jwt:secret
+database/migrations/…add_role_to_users_table.php
+database/migrations/…add_creator_and_poster_to_media_table.php
+postman/FlipPlay-Demo-Modul5.postman_collection.json
+postman/files/                           # file uji upload (poster valid, > 2 MB, dan file .txt)
 ```
 
-## Pemetaan ke Ketentuan Demo
+## Langkah Presentasi Demo (sekitar 10 menit)
 
-| Ketentuan | Bukti |
-| --- | --- |
-| Satu repositori GitHub berisi project Laravel | [DevJamHub/PemrogramanWEB](https://github.com/DevJamHub/PemrogramanWEB), branch `main` dan `modul4` |
-| Minimal 2 entitas dengan relasi Eloquent | `Media` dan `User`, relasi `belongsToMany` di kedua model |
-| Migration benar, termasuk foreign key/pivot | `create_media_table`, `create_media_user_table` (`foreignId()->constrained()->cascadeOnDelete()`, unique) |
-| Controller CRUD standar untuk Media | `MediaController`: index, show, store, update, destroy |
-| Form Request Validation untuk POST/PATCH | `StoreMediaRequest` (judul wajib & tidak boleh duplikat), `AddToCollectionRequest`, `UpdateProgressRequest` |
-| API Resource, termasuk relasi dengan `whenLoaded` | `MediaResource` (`collected_by`), `UserResource` (`collection`) |
-| Semua endpoint di `routes/api.php`, cek dengan `route:list` | 11 route |
-| Minimal satu custom action yang mengubah relasi | `CollectionController@store` (attach), `@destroy` (detach), `@update` (updateExistingPivot) |
-| Pengujian happy path & failure path | Postman collection: 30 request, setiap endpoint punya skenario berhasil dan gagal, semua berisi test status code |
+Persiapan sebelum maju: `php artisan migrate:fresh --seed`, `php artisan serve`, Postman sudah import collection dan working directory sudah diatur. Buka juga `routes/api.php` di editor.
 
-## Skenario Demo (urut, sekitar 5 menit)
+**Tahap 1: Pembukaan (1 menit)**
 
-1. `php artisan route:list --path=api` → tunjukkan 11 route.
-2. `GET /api/media?search=attack` → 2 hasil (anime & manga), sama seperti menu cari di Modul 3. Versi anime menampilkan `studio`, versi manga menampilkan `author`.
-3. `POST /api/media` Jujutsu Kaisen (studio MAPPA) → **201**. Kirim lagi → **422** "Judul ini sudah ada untuk tipe yang sama".
-4. `POST /api/media` dengan judul kosong → **422** dengan daftar error. Anime tanpa `studio` atau dengan `author` → **422**.
-5. `POST /api/users/1/collection` `{ "media_id": 9 }` → **201**. Kirim lagi → **409**.
-6. `PATCH /api/users/1/collection/9` `{ "progress": 12 }` → status "Sedang berjalan". Coba `999` → **422**.
-7. `GET /api/users/1` → koleksi Rina lengkap dengan `progress_label`.
-8. `GET /api/media/9` → `collected_by` berisi Rina beserta progresnya (detail media + pengguna yang mengoleksi).
-9. `DELETE /api/users/1/collection/9` → **200**, ulangi → **404**.
-10. `GET /api/media/999` → **404** "Data tidak ditemukan". `POST /api/users` → **405**.
+1. Jelaskan masalah di Modul 4: `POST /api/media` dan `PATCH /api/users/2/collection/...` bisa dipanggil siapa saja tanpa login.
+2. Sebutkan 4 fitur Modul 5 (JWT, role, upload file, penyimpanan aset) + CORS, lalu tunjukkan tabel "Modul 4 vs Modul 5" di atas.
+3. Jalankan `php artisan route:list --path=api` → 16 route. Tunjukkan `routes/api.php`: bagian public route, grup `auth:api`, dan grup `role:creator`.
 
-Postman Collection Runner bisa menjalankan semua request sekaligus (jalankan `migrate:fresh --seed` dulu).
+**Tahap 2: Autentikasi JWT (2 menit)**, folder Postman "1. Auth"
+
+4. `POST Register` → **201**. Tunjukkan body yang mengirim `"role": "creator"`, tapi hasilnya tetap `"role": "user"`.
+5. `POST Login user - Rina` → **200** + `access_token`. Salin token ke [jwt.io](https://jwt.io) untuk menunjukkan isi payload (`sub`, `exp`, `jti`), lalu jelaskan bahwa isi token bisa dibaca tapi tidak bisa diubah.
+6. `GET /me` dengan token → **200** data Rina. `GET /me tanpa token` → **401**.
+7. `GET /me dengan token yang diubah` → **401**. Jelaskan: payload diganti jadi id creator, tapi signature tidak cocok lagi.
+8. `POST Login password salah` → **401**.
+
+**Tahap 3: Public route vs protected route (1 menit)**, folder 2 dan 3
+
+9. `GET Daftar media` tanpa token → **200** (public route). Tunjukkan field baru `creator` dan `poster_url`.
+10. `POST Tambah media lewat katalog publik` → **405**. Tambah media sudah pindah ke Creator Studio.
+11. `GET Koleksi saya` → **200** milik Rina, dikenali dari token (bukan dari id di URL seperti Modul 4). Tanpa token → **401**.
+
+**Tahap 4: Otorisasi role (1 menit)**, folder 4
+
+12. `GET Creator Studio sebagai user` (token Rina) → **403** "hanya untuk role: creator".
+13. Tanpa token → **401**. Jelaskan bedanya: 401 = belum dikenali, 403 = dikenali tapi tidak berhak. Tunjukkan `EnsureUserHasRole.php`.
+
+**Tahap 5: Creator Studio (2 menit)**, folder 5
+
+14. `GET Media milik FlipPlay Studio` → 8 media.
+15. `POST Tambah media sebagai Nusantara Animation` → **201** "Langit Nusantara". `creator` otomatis dari token.
+16. `POST Tambah media tidak valid` → **422** (validasi Modul 4 tetap berlaku).
+17. `PATCH Ubah media milik sendiri` → **200**.
+18. `PATCH Ubah media milik creator lain` (media 1 milik FlipPlay Studio) → **403**. Tunjukkan `MediaPolicy.php`: role creator saja tidak cukup, media juga harus miliknya sendiri.
+19. `POST User mengoleksi media baru ini` lalu `GET Creator melihat siapa yang mengoleksi` → Rina muncul di `collected_by` tanpa email.
+
+**Tahap 6: Upload file & URL publik (2 menit)**, folder 6
+
+20. `POST Upload poster` (Body > form-data, key `poster` tipe File) → **200** + `poster_url`.
+21. Klik/buka `poster_url` di browser → gambar tampil tanpa login. Tunjukkan file-nya di `storage/app/public/posters/` dan jelaskan `storage:link`.
+22. Upload `bukan-gambar.txt` → **422**. Upload `poster-kebesaran.png` (2,3 MB) → **422** "maksimal 2 MB". Tanpa file → **422**. Tunjukkan `UploadPosterRequest.php`.
+23. `POST Ganti poster dengan versi 2` → **200**, lalu `GET Poster lama` → **404** (file lama ikut dihapus).
+
+**Tahap 7: CORS (30 detik)**, folder 7
+
+24. `OPTIONS Preflight dari origin terdaftar` → **204** + header `Access-Control-Allow-Origin: http://localhost:5173`.
+25. `GET Dari origin tidak terdaftar` → tidak ada header CORS, browser akan memblokir. Tunjukkan `config/cors.php` dan `CORS_ALLOWED_ORIGINS` di `.env`.
+
+**Tahap 8: Penutup (30 detik)**, folder 8
+
+26. `DELETE Hapus media milik sendiri` → **200**, poster ikut terhapus (**404**).
+27. `POST Logout` → **200**, lalu `GET /me` dengan token yang sama → **401**.
+28. (Opsional) Jalankan semua lewat **Collection Runner**: 51 request, semua test hijau.
 
 ## Konsep yang Sering Ditanyakan
 
-- **Kenapa satu tabel `media`, bukan tabel anime/drama/manga terpisah?** Kolomnya hampir sama semua. Cukup dibedakan kolom `type`, mirip abstract class `Media` di Modul 3 yang punya 3 turunan.
-- **Lalu `studio`, `country`, `author` disimpan di mana?** Di tabel yang sama sebagai kolom nullable. Hanya satu yang terisi sesuai `type`, sama seperti di Modul 3 hanya `Anime` yang punya `$studio`. Pemetaannya ada di `Media::DETAIL_FIELDS` dan dipakai ulang oleh validasi, seeder, dan event `saving`.
-- **`required`, `filled`, `prohibited`?** `required`: wajib dikirim dan tidak kosong (POST anime wajib `studio`). `filled`: boleh tidak dikirim, tapi kalau dikirim tidak boleh kosong (PATCH). `prohibited`: tidak boleh dikirim sama sekali (`author` untuk anime).
-- **Event `saving` di Model?** Dijalankan otomatis setiap kali media disimpan. Kolom milik tipe lain dikosongkan, jadi kalau PATCH mengganti tipe anime → manga, `studio` lama ikut terhapus dan `author` wajib dikirim.
-- **`$this->when()` di Resource?** Field hanya muncul kalau kondisinya benar. `studio` hanya tampil untuk anime, mirip override `getDetail()` di Modul 3.
-- **Pivot table itu apa?** Tabel penghubung untuk relasi many-to-many. Isinya pasangan `media_id` + `user_id`, ditambah data milik relasi itu sendiri (`progress`). Dipanggil lewat `withPivot('progress')`.
-- **`attach()` vs `create()`?** `attach()` hanya menambah baris di pivot (menghubungkan dua data yang sudah ada). Media-nya sendiri tidak dibuat ulang. `detach()` kebalikannya.
-- **Kenapa 409, bukan 422?** 422 artinya format input salah. 409 artinya inputnya benar, tapi bentrok dengan data yang sudah ada (media sudah ada di koleksi).
-- **Race condition?** Pengecekan duplikat dilakukan dulu di controller. Kalau dua request masuk bersamaan dan sama-sama lolos, unique index `(media_id, user_id)` di database menolak yang kedua. Error itu ditangkap (`UniqueConstraintViolationException`) dan dibalas 409.
-- **Route Model Binding?** `show(Media $media)`: Laravel otomatis mencari media berdasarkan ID di URL. Kalau tidak ada, langsung 404 tanpa `findOrFail()` manual.
-- **Kenapa ada `->parameters(['media' => 'media'])`?** Laravel menganggap "media" itu jamak dari "medium", jadi parameter default-nya `{medium}`. Dipaksa jadi `{media}` agar cocok dengan `$media` di controller.
-- **`required` vs `sometimes`?** POST memakai `required` (wajib ada). PATCH memakai `sometimes` (divalidasi hanya kalau dikirim), jadi bisa ubah satu field saja.
-- **`whenLoaded`, `whenCounted`, `whenPivotLoaded`?** Field hanya muncul di JSON kalau datanya memang diambil (`load('users')`, `withCount('users')`, atau lewat relasi koleksi). Ini mencegah query tambahan yang tidak perlu (N+1).
-- **Eager loading?** Relasi diambil sekaligus dalam 1 query tambahan, bukan 1 query per baris (N+1). Dipakai di `MediaController@show` (`load('users')`), `UserController@show` (`load('media')`), dan `withCount()` di kedua `index`. `load()` dipakai karena modelnya sudah diambil oleh Route Model Binding. Kalau query dibuat sendiri, bentuknya `Media::with('users')->get()`.
-- **Accessor & query scope?** `unit_label` dihitung otomatis dari `type`. `scopeSearch` dan `scopeOfType` membuat filter bisa dipakai ulang: `Media::search('attack')->ofType('manga')`.
-- **Kenapa error selalu JSON?** Di `bootstrap/app.php`, `shouldRenderJsonWhen` memaksa error di `/api/*` dibalas JSON walaupun Postman tidak mengirim `Accept: application/json`. Tanpa ini, validasi gagal akan me-redirect (302). Handler 404 dan 405 di file yang sama mengganti pesan bawaan (bahasa Inggris + stack trace saat `APP_DEBUG=true`) dengan pesan singkat berbahasa Indonesia.
-- **`serialize_precision` di AppServiceProvider?** php.ini XAMPP membuat rating `8.8` tampil `8.8000000000000007…` di JSON. Baris itu membuatnya tampil normal.
+- **JWT itu apa?** Token berbentuk `header.payload.signature`. Payload berisi id pengguna (`sub`) dan waktu kedaluwarsa (`exp`). Signature dibuat dari payload + `JWT_SECRET`, jadi server bisa memastikan token tidak diubah tanpa menyimpan token di database (stateless).
+- **Isi JWT bisa dibaca orang lain?** Bisa, payload hanya di-encode Base64URL, tidak dienkripsi. Karena itu payload tidak boleh berisi password. Yang dijamin JWT adalah keasliannya, bukan kerahasiaannya.
+- **Kenapa `firebase/php-jwt`, bukan `tymon/jwt-auth`?** Package jwt-auth (dan fork `php-open-source-saver`) butuh ekstensi PHP `sodium`, yang tidak ada di PHP XAMPP macOS. `firebase/php-jwt` adalah library JWT murni PHP. Hasilnya tetap token JWT standar, dan alur buat/cek token terlihat jelas di `JwtService`.
+- **Logout JWT bagaimana kalau server tidak menyimpan token?** Saat logout, id unik token (`jti`) dimasukkan ke blacklist (cache) sampai waktu `exp`-nya habis. Token yang ada di blacklist ditolak 401.
+- **401 vs 403?** 401 Unauthorized: server tidak tahu kamu siapa (token tidak ada/salah/kedaluwarsa). 403 Forbidden: server tahu kamu siapa, tapi kamu tidak berhak (role user ke Creator Studio, atau creator mengubah media milik creator lain).
+- **Middleware role vs Policy?** `role:creator` menjawab "apakah dia creator?". `MediaPolicy` menjawab "apakah media ini miliknya?". Tanpa policy, creator A bisa menghapus media creator B.
+- **Kenapa role tidak bisa dipilih saat register?** Kalau bisa, siapa pun bisa menjadikan dirinya creator dan otorisasi jadi tidak berguna. `role` tidak ada di `$fillable` dan tidak ada di `RegisterRequest`. Akun creator dibuat lewat seeder (`forceCreate`).
+- **Kenapa koleksi pindah ke `/api/me/collection`?** Di Modul 4 id pengguna diambil dari URL, jadi bisa diganti. Sekarang id diambil dari token, jadi setiap orang hanya bisa mengubah koleksinya sendiri.
+- **`storage/app/public` vs `public/storage`?** File disimpan di `storage/app/public` (di luar folder web). `php artisan storage:link` membuat shortcut `public/storage` ke folder itu, sehingga file bisa dibuka lewat `http://127.0.0.1:8000/storage/...`.
+- **Kenapa nama file poster acak?** `store()` membuat nama unik, sehingga file tidak saling menimpa dan nama file dari pengguna (yang bisa berisi karakter aneh) tidak dipakai.
+- **`mimes` mengecek ekstensi saja?** Tidak. `mimes` membaca isi file. File teks yang di-rename menjadi `.png` tetap ditolak 422.
+- **CORS itu apa? Kenapa Postman tidak terkena?** CORS adalah aturan browser: JavaScript dari `http://localhost:5173` tidak boleh membaca response API di `http://127.0.0.1:8000` kecuali API mengizinkannya lewat header `Access-Control-Allow-Origin`. Postman bukan browser, jadi tidak menerapkan aturan ini. Di demo, perilaku browser disimulasikan dengan header `Origin` dan request `OPTIONS` (preflight).
+- **Kenapa `allowed_origins` tidak `*`?** `*` mengizinkan website mana pun memanggil API dari browser pengguna. Lebih aman hanya mengizinkan origin frontend sendiri.
+- **Sanctum ke mana?** Modul 4 membawa Sanctum dari `php artisan install:api`, tapi tidak dipakai. Di Modul 5 autentikasi memakai JWT, jadi Sanctum dihapus supaya tidak membingungkan.

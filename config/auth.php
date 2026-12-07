@@ -42,6 +42,13 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+
+        // Guard untuk REST API: token JWT di header "Authorization: Bearer <token>".
+        // Driver "jwt" didaftarkan di AppServiceProvider (Auth::viaRequest), di sana
+        // pengguna dicari langsung dengan User::find(). Dipakai di route: middleware('auth:api')
+        'api' => [
+            'driver' => 'jwt',
+        ],
     ],
 
     /*

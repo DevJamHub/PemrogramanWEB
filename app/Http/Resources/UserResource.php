@@ -7,6 +7,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * Format JSON untuk pengguna. Password dan remember_token tidak pernah ikut keluar.
+ * Dipakai untuk data akun sendiri (register, login, /api/me) dan daftar kolektor di Creator Studio.
  */
 class UserResource extends JsonResource
 {
@@ -15,16 +16,19 @@ class UserResource extends JsonResource
         return [
             'id' => $this->id,
             'name' => $this->name,
-            'email' => $this->email,
+
+            // Email & role hanya untuk data akun sendiri. Saat pengguna tampil sebagai
+            // kolektor di Creator Studio (ada data pivot), email tidak dibagikan ke creator.
+            $this->mergeUnless($this->resource->relationLoaded('pivot'), [
+                'email' => $this->email,
+                'role' => $this->role,
+            ]),
 
             // Hanya muncul kalau query memakai withCount('media')
             'collection_count' => $this->whenCounted('media'),
 
-            // Progres pengguna ini, saat ditampilkan dari sisi media (GET /api/media/{media})
+            // Progres pengguna ini, saat ditampilkan dari sisi media (GET /api/studio/media/{media})
             'progress' => $this->whenPivotLoaded('media_user', fn () => (int) $this->pivot->progress),
-
-            // Koleksi pengguna, hanya muncul kalau relasi media di-load
-            'collection' => MediaResource::collection($this->whenLoaded('media')),
         ];
     }
 }

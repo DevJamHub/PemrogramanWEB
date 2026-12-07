@@ -30,10 +30,19 @@ class MediaResource extends JsonResource
             'country' => $this->when($this->type === 'drama', $this->country),
             'author' => $this->when($this->type === 'manga', $this->author),
 
+            // URL publik poster (accessor di Model Media), null kalau belum diunggah
+            'poster_url' => $this->poster_url,
+
+            // Pemilik media, hanya muncul kalau relasi creator di-load. Email creator tidak ditampilkan.
+            'creator' => $this->whenLoaded('creator', fn () => [
+                'id' => $this->creator->id,
+                'name' => $this->creator->name,
+            ]),
+
             // Hanya muncul kalau query memakai withCount('users')
             'collectors_count' => $this->whenCounted('users'),
 
-            // Hanya muncul kalau relasi users di-load (eager loading), misalnya di GET /api/media/{media}
+            // Hanya muncul kalau relasi users di-load, yaitu di Creator Studio: GET /api/studio/media/{media}
             'collected_by' => UserResource::collection($this->whenLoaded('users')),
 
             // Hanya muncul kalau media ini diambil lewat relasi koleksi (ada data pivot media_user)

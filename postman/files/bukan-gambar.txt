@@ -1,0 +1,2 @@
+File ini teks biasa, bukan gambar.
+Dipakai untuk menguji validasi tipe file upload poster (harus ditolak 422).
