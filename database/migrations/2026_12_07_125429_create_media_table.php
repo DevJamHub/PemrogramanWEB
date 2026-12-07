@@ -26,6 +26,12 @@ return new class extends Migration
             // Jumlah episode (anime/drama) atau chapter (manga)
             $table->unsignedInteger('total_units');
 
+            // Data khusus tiap tipe (di Modul 3 berupa property milik class turunan).
+            // Hanya satu yang terisi sesuai `type`, dua lainnya null.
+            $table->string('studio', 100)->nullable();  // anime: studio animasi (Anime::$studio)
+            $table->string('country', 100)->nullable(); // drama: negara asal   (Drama::$country)
+            $table->string('author', 100)->nullable();  // manga: pengarang     (Manga::$author)
+
             $table->timestamps();
 
             // Judul boleh sama asal tipenya beda (Attack on Titan versi anime & manga)

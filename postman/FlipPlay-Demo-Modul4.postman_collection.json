@@ -143,6 +143,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"Status 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Studio tersimpan\", function () { pm.expect(pm.response.json().data.studio).to.eql(\"MAPPA\"); });",
                   "if (pm.response.code < 300) {",
                   "    pm.collectionVariables.set(\"media_id\", pm.response.json().data.id);",
                   "}"
@@ -174,7 +175,7 @@
             "description": "ID media baru otomatis disimpan ke variabel {{media_id}}.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"type\": \"anime\",\n  \"title\": \"Jujutsu Kaisen\",\n  \"synopsis\": \"Yuji Itadori menelan jari Sukuna dan masuk dunia jujutsu.\",\n  \"release_year\": 2020,\n  \"genres\": [\n    \"Action\",\n    \"Supernatural\"\n  ],\n  \"rating\": 8.6,\n  \"total_units\": 24\n}",
+              "raw": "{\n  \"type\": \"anime\",\n  \"title\": \"Jujutsu Kaisen\",\n  \"synopsis\": \"Yuji Itadori menelan jari Sukuna dan masuk dunia jujutsu.\",\n  \"release_year\": 2020,\n  \"genres\": [\n    \"Action\",\n    \"Supernatural\"\n  ],\n  \"rating\": 8.6,\n  \"total_units\": 24,\n  \"studio\": \"MAPPA\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -369,7 +370,62 @@
             "description": "Judul + tipe sudah ada -> rule unique gagal.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"type\": \"anime\",\n  \"title\": \"Jujutsu Kaisen\",\n  \"release_year\": 2020,\n  \"total_units\": 24\n}",
+              "raw": "{\n  \"type\": \"anime\",\n  \"title\": \"Jujutsu Kaisen\",\n  \"release_year\": 2020,\n  \"total_units\": 24,\n  \"studio\": \"MAPPA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST Anime tanpa studio & ada pengarang (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 422\", function () { pm.response.to.have.status(422); });",
+                  "pm.test(\"Error di studio & author\", function () {",
+                  "    var errors = pm.response.json().errors;",
+                  "    pm.expect(errors).to.have.property(\"studio\");",
+                  "    pm.expect(errors).to.have.property(\"author\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/media",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "media"
+              ]
+            },
+            "description": "Anime wajib punya studio, dan pengarang (author) hanya untuk manga -> 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"anime\",\n  \"title\": \"Chainsaw Man\",\n  \"release_year\": 2022,\n  \"total_units\": 12,\n  \"author\": \"Tatsuki Fujimoto\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

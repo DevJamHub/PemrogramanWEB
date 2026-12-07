@@ -12,6 +12,16 @@ class Media extends Model
     // "media" sudah bentuk jamak, jadi nama tabel ditulis eksplisit agar tidak salah tebak
     protected $table = 'media';
 
+    /**
+     * Kolom khusus milik tiap tipe, sama seperti property tambahan di class turunan Modul 3:
+     * Anime punya studio, Drama punya negara asal, Manga punya pengarang.
+     */
+    public const DETAIL_FIELDS = [
+        'anime' => 'studio',
+        'drama' => 'country',
+        'manga' => 'author',
+    ];
+
     protected $fillable = [
         'type',
         'title',
@@ -20,6 +30,9 @@ class Media extends Model
         'genres',
         'rating',
         'total_units',
+        'studio',
+        'country',
+        'author',
     ];
 
     // Casting: kolom JSON genres otomatis jadi array PHP, dan sebaliknya
@@ -29,6 +42,22 @@ class Media extends Model
         'release_year' => 'integer',
         'total_units' => 'integer',
     ];
+
+    /**
+     * Event "saving" dijalankan setiap kali media disimpan (create maupun update).
+     * Kolom milik tipe lain dikosongkan, jadi manga tidak mungkin punya studio.
+     * Contoh: PATCH mengganti type anime -> manga, maka studio lama otomatis jadi null.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Media $media) {
+            foreach (self::DETAIL_FIELDS as $type => $field) {
+                if ($media->type !== $type) {
+                    $media->{$field} = null;
+                }
+            }
+        });
+    }
 
     /**
      * Relasi many-to-many: satu media bisa dikoleksi banyak pengguna.

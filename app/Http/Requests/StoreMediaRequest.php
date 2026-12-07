@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Media;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -9,6 +10,7 @@ use Illuminate\Validation\Rule;
  * Validasi untuk POST /api/media (tambah) dan PATCH /api/media/{media} (ubah).
  * POST  : field utama wajib diisi (required).
  * PATCH : semua field opsional (sometimes), cukup kirim field yang ingin diubah.
+ * Studio/negara asal/pengarang hanya diterima untuk tipe pemiliknya (anime/drama/manga).
  */
 class StoreMediaRequest extends FormRequest
 {
@@ -39,7 +41,7 @@ class StoreMediaRequest extends FormRequest
         $media = $this->route('media');
         $type = $this->input('type', $media?->type);
 
-        return [
+        $rules = [
             'type' => [$required, Rule::in(['anime', 'drama', 'manga'])],
             'title' => [
                 $required,
@@ -55,6 +57,21 @@ class StoreMediaRequest extends FormRequest
             'rating' => 'nullable|numeric|min:0|max:10',
             'total_units' => "$required|integer|min:1|max:5000",
         ];
+
+        // Data khusus tipe (studio/country/author) wajib diisi saat POST,
+        // atau saat PATCH mengganti tipe (misalnya anime -> manga, maka pengarang wajib dikirim).
+        $typeChanged = $isPatch && $this->has('type') && $type !== $media?->type;
+        $mustFill = ! $isPatch || $typeChanged;
+
+        foreach (Media::DETAIL_FIELDS as $ownerType => $field) {
+            $rules[$field] = $type === $ownerType
+                // filled: boleh tidak dikirim, tapi kalau dikirim tidak boleh kosong
+                ? [$mustFill ? 'required' : 'filled', 'string', 'max:100']
+                // Kolom milik tipe lain tidak boleh dikirim, contoh: studio untuk manga
+                : ['prohibited'];
+        }
+
+        return $rules;
     }
 
     public function messages(): array
@@ -77,6 +94,15 @@ class StoreMediaRequest extends FormRequest
             'total_units.integer' => 'Jumlah episode/chapter harus berupa angka',
             'total_units.max' => 'Jumlah episode/chapter maksimal 5000',
             'total_units.min' => 'Jumlah episode/chapter minimal 1',
+            'studio.required' => 'Studio wajib diisi untuk anime',
+            'studio.filled' => 'Studio tidak boleh kosong',
+            'studio.prohibited' => 'Studio hanya untuk tipe anime',
+            'country.required' => 'Negara asal wajib diisi untuk drama',
+            'country.filled' => 'Negara asal tidak boleh kosong',
+            'country.prohibited' => 'Negara asal hanya untuk tipe drama',
+            'author.required' => 'Pengarang wajib diisi untuk manga',
+            'author.filled' => 'Pengarang tidak boleh kosong',
+            'author.prohibited' => 'Pengarang hanya untuk tipe manga',
         ];
     }
 }

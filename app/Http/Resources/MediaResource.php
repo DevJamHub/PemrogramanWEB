@@ -24,6 +24,12 @@ class MediaResource extends JsonResource
             'total_units' => $this->total_units,
             'unit_label' => $this->unit_label,
 
+            // Data khusus tipe: hanya muncul untuk tipe pemiliknya.
+            // Mirip override getDetail() di Modul 3 (Anime menambah Studio, Manga menambah Pengarang).
+            'studio' => $this->when($this->type === 'anime', $this->studio),
+            'country' => $this->when($this->type === 'drama', $this->country),
+            'author' => $this->when($this->type === 'manga', $this->author),
+
             // Hanya muncul kalau query memakai withCount('users')
             'collectors_count' => $this->whenCounted('users'),
 

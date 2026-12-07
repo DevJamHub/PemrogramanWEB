@@ -24,6 +24,8 @@ php artisan serve
 | Modul 3 (PHP OOP, terminal) | Modul 4 (Laravel, database) |
 | --- | --- |
 | `abstract class Media` + `Anime`, `Drama`, `Manga` | 1 tabel `media`, dibedakan kolom `type` (anime/drama/manga) |
+| Property khusus `Anime::$studio`, `Drama::$country`, `Manga::$author` | kolom nullable `studio`, `country`, `author`. Hanya yang sesuai `type` yang boleh diisi |
+| Override `getDetail()` di tiap turunan | `MediaResource` menampilkan `studio`/`country`/`author` hanya untuk tipe pemiliknya (`when()`) |
 | `getTotalUnits()`, `getUnitLabel()` | kolom `total_units` + accessor `unit_label` (episode/chapter) |
 | `class User` dengan array `$collection` | tabel `users` + relasi `belongsToMany` |
 | `class CollectionItem` (media + progress) | tabel pivot `media_user` dengan kolom `progress` |
@@ -45,6 +47,9 @@ password              synopsis (nullable)            progress  (default 0)
                       genres (JSON)                  UNIQUE (media_id, user_id)
                       rating (nullable)
                       total_units
+                      studio  (nullable, anime)
+                      country (nullable, drama)
+                      author  (nullable, manga)
                       UNIQUE (title, type)
 ```
 
@@ -78,16 +83,19 @@ Contoh body `POST /api/media`:
   "release_year": 2020,
   "genres": ["Action", "Supernatural"],
   "rating": 8.6,
-  "total_units": 24
+  "total_units": 24,
+  "studio": "MAPPA"
 }
 ```
+
+Field khusus tipe: anime wajib `studio`, drama wajib `country` (negara asal), manga wajib `author` (pengarang). Mengirim field milik tipe lain (misalnya `author` untuk anime) ditolak **422**.
 
 ## Struktur Kode
 
 ```text
 app/
 ├── Models/
-│   ├── Media.php                  # fillable, casts, relasi users(), accessor unit_label, scope search/ofType
+│   ├── Media.php                  # fillable, casts, DETAIL_FIELDS, event saving, relasi users(), accessor unit_label, scope search/ofType
 │   └── User.php                   # + relasi media() (koleksi)
 ├── Http/
 │   ├── Controllers/
@@ -95,7 +103,7 @@ app/
 │   │   ├── UserController.php       # index & show pengguna
 │   │   └── CollectionController.php # custom action attach / updateExistingPivot / detach
 │   ├── Requests/
-│   │   ├── StoreMediaRequest.php      # validasi POST (required) & PATCH (sometimes)
+│   │   ├── StoreMediaRequest.php      # validasi POST (required) & PATCH (sometimes) + studio/country/author per tipe
 │   │   ├── AddToCollectionRequest.php # media_id wajib & harus ada
 │   │   └── UpdateProgressRequest.php  # progres 0 sampai total_units
 │   └── Resources/
@@ -114,7 +122,7 @@ postman/FlipPlay-Demo-Modul4.postman_collection.json
 
 | Ketentuan | Bukti |
 | --- | --- |
-| Satu repositori GitHub berisi project Laravel | Folder ini sudah `git init` dan punya commit. Tinggal di-push ke GitHub |
+| Satu repositori GitHub berisi project Laravel | [DevJamHub/PemrogramanWEB](https://github.com/DevJamHub/PemrogramanWEB), branch `modul4` |
 | Minimal 2 entitas dengan relasi Eloquent | `Media` dan `User`, relasi `belongsToMany` di kedua model |
 | Migration benar, termasuk foreign key/pivot | `create_media_table`, `create_media_user_table` (`foreignId()->constrained()->cascadeOnDelete()`, unique) |
 | Controller CRUD standar untuk Media | `MediaController`: index, show, store, update, destroy |
@@ -122,14 +130,14 @@ postman/FlipPlay-Demo-Modul4.postman_collection.json
 | API Resource, termasuk relasi dengan `whenLoaded` | `MediaResource` (`collected_by`), `UserResource` (`collection`) |
 | Semua endpoint di `routes/api.php`, cek dengan `route:list` | 11 route |
 | Minimal satu custom action yang mengubah relasi | `CollectionController@store` (attach), `@destroy` (detach), `@update` (updateExistingPivot) |
-| Pengujian happy path & failure path | Postman collection: 21 request, semua berisi test status code |
+| Pengujian happy path & failure path | Postman collection: 22 request, semua berisi test status code |
 
 ## Skenario Demo (urut, sekitar 5 menit)
 
 1. `php artisan route:list --path=api` → tunjukkan 11 route.
-2. `GET /api/media?search=attack` → 2 hasil (anime & manga), sama seperti menu cari di Modul 3.
-3. `POST /api/media` Jujutsu Kaisen → **201**. Kirim lagi → **422** "Judul ini sudah ada untuk tipe yang sama".
-4. `POST /api/media` dengan judul kosong → **422** dengan daftar error.
+2. `GET /api/media?search=attack` → 2 hasil (anime & manga), sama seperti menu cari di Modul 3. Versi anime menampilkan `studio`, versi manga menampilkan `author`.
+3. `POST /api/media` Jujutsu Kaisen (studio MAPPA) → **201**. Kirim lagi → **422** "Judul ini sudah ada untuk tipe yang sama".
+4. `POST /api/media` dengan judul kosong → **422** dengan daftar error. Anime tanpa `studio` atau dengan `author` → **422**.
 5. `POST /api/users/1/collection` `{ "media_id": 9 }` → **201**. Kirim lagi → **409**.
 6. `PATCH /api/users/1/collection/9` `{ "progress": 12 }` → status "Sedang berjalan". Coba `999` → **422**.
 7. `GET /api/users/1` → koleksi Rina lengkap dengan `progress_label`.
@@ -141,6 +149,10 @@ Postman Collection Runner bisa menjalankan semua request sekaligus (jalankan `mi
 ## Konsep yang Sering Ditanyakan
 
 - **Kenapa satu tabel `media`, bukan tabel anime/drama/manga terpisah?** Kolomnya hampir sama semua. Cukup dibedakan kolom `type`, mirip abstract class `Media` di Modul 3 yang punya 3 turunan.
+- **Lalu `studio`, `country`, `author` disimpan di mana?** Di tabel yang sama sebagai kolom nullable. Hanya satu yang terisi sesuai `type`, sama seperti di Modul 3 hanya `Anime` yang punya `$studio`. Pemetaannya ada di `Media::DETAIL_FIELDS` dan dipakai ulang oleh validasi, seeder, dan event `saving`.
+- **`required`, `filled`, `prohibited`?** `required`: wajib dikirim dan tidak kosong (POST anime wajib `studio`). `filled`: boleh tidak dikirim, tapi kalau dikirim tidak boleh kosong (PATCH). `prohibited`: tidak boleh dikirim sama sekali (`author` untuk anime).
+- **Event `saving` di Model?** Dijalankan otomatis setiap kali media disimpan. Kolom milik tipe lain dikosongkan, jadi kalau PATCH mengganti tipe anime → manga, `studio` lama ikut terhapus dan `author` wajib dikirim.
+- **`$this->when()` di Resource?** Field hanya muncul kalau kondisinya benar. `studio` hanya tampil untuk anime, mirip override `getDetail()` di Modul 3.
 - **Pivot table itu apa?** Tabel penghubung untuk relasi many-to-many. Isinya pasangan `media_id` + `user_id`, ditambah data milik relasi itu sendiri (`progress`). Dipanggil lewat `withPivot('progress')`.
 - **`attach()` vs `create()`?** `attach()` hanya menambah baris di pivot (menghubungkan dua data yang sudah ada). Media-nya sendiri tidak dibuat ulang. `detach()` kebalikannya.
 - **Kenapa 409, bukan 422?** 422 artinya format input salah. 409 artinya inputnya benar, tapi bentrok dengan data yang sudah ada (media sudah ada di koleksi).
